@@ -39,6 +39,8 @@ func registerAppPath(exe string) {
 var (
 	uninstallKey       = uninstallRoot + ProductCode
 	legacyUninstallKey = uninstallRoot + LegacyProductCode
+	// The per-user Inno Setup registration from build/windows/fork-setup.iss.
+	setupUninstallKey = uninstallRoot + `ai.usemagpie.magpie.fork_is1`
 )
 
 const uninstallRoot = `Software\Microsoft\Windows\CurrentVersion\Uninstall\`
@@ -47,6 +49,11 @@ const uninstallRoot = `Software\Microsoft\Windows\CurrentVersion\Uninstall\`
 // follows an exe that was moved, and moves magpie's entry from the name
 // it had before.
 func registerUninstall(exe string) {
+	if setupOwns(exe) {
+		// Keep the setup's uninstaller as the only entry for this copy.
+		_ = unregisterUninstall(exe)
+		return
+	}
 	k, _, err := registry.CreateKey(registry.CURRENT_USER, uninstallKey, registry.SET_VALUE)
 	if err != nil {
 		return
@@ -74,6 +81,20 @@ func registerUninstall(exe string) {
 	if own(legacyUninstallKey) {
 		_ = registry.DeleteKey(registry.CURRENT_USER, legacyUninstallKey)
 	}
+}
+
+func setupOwns(exe string) bool {
+	k, err := registry.OpenKey(registry.CURRENT_USER, setupUninstallKey, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	icon, _, err := k.GetStringValue("DisplayIcon")
+	if err != nil {
+		return false
+	}
+	icon = strings.Trim(strings.TrimSuffix(icon, ",0"), `"`)
+	return icon != "" && strings.EqualFold(filepath.Clean(icon), filepath.Clean(exe))
 }
 
 // own reports whether the entry at key is magpie's (OwnUninstall).

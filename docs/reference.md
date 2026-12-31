@@ -5050,8 +5050,13 @@ from source** automatically. You can also run it manually from the Actions
 tab and select another branch. Download the Windows x64, Linux x64, or Apple
 silicon macOS desktop app from that run's **Artifacts**.
 After extracting the Linux artifact, run `chmod +x magpie` before launching.
-These are unsigned source builds, not installers or GitHub Releases. They
-need no release token or version tag and do not replace the upstream
+On Windows x64, download the separate `magpie-setup-windows-amd64-…`
+artifact and run `Magpie-Setup-windows-amd64.exe` after extracting it. The
+wizard installs Magpie for the current user and adds a Start menu shortcut.
+To remove this copy, use **Magpie (fork)** in Windows **Installed apps**;
+the uninstaller disconnects agents and keeps Magpie's settings for reinstalling.
+The builds and installer are unsigned and are not published to GitHub Releases.
+They need no release token or version tag and do not replace the upstream
 **Release** workflow.
 
 The release targets and `make app` pack the UI's files into one zip first

@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: windows-latest, platform: windows-amd64, file: magpie.exe }
+          - { runner: windows-2025, platform: windows-amd64, file: magpie.exe }
           - { runner: ubuntu-22.04, platform: linux-amd64, file: magpie }
           - { runner: macos-latest, platform: macos-arm64, file: magpie.app.zip }
 
@@ -63,4 +63,39 @@ jobs:
         with:
           name: magpie-${{ matrix.platform }}-${{ github.sha }}
           path: dist/${{ matrix.file }}
+          if-no-files-found: error
+
+      - name: Build and smoke-test the Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          go test ./internal/shortcut
+          if ($LASTEXITCODE -ne 0) { throw 'Shortcut tests failed' }
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          & $iscc 'build\windows\fork-setup.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed' }
+
+          $installer = 'dist\Magpie-Setup-windows-amd64.exe'
+          $target = Join-Path $env:RUNNER_TEMP 'Magpie install smoke test'
+          $setup = Start-Process $installer -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$target`"" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installation failed: $($setup.ExitCode)" }
+          $exe = Join-Path $target 'magpie.exe'
+          & $exe --version
+          if ($LASTEXITCODE -ne 0) { throw 'Installed executable failed to start' }
+
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ai.usemagpie.magpie.fork_is1'
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Magpie.lnk'
+          if (-not (Test-Path $key)) { throw 'Missing installed apps entry' }
+          if (-not (Test-Path $shortcut)) { throw 'Missing Start menu shortcut' }
+          $uninstaller = (Get-ItemProperty -LiteralPath $key).UninstallString.Trim('"')
+          $uninstall = Start-Process $uninstaller -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0 -or (Test-Path $exe) -or (Test-Path $key) -or (Test-Path $shortcut)) {
+            throw "Uninstall did not finish: $($uninstall.ExitCode)"
+          }
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: magpie-setup-windows-amd64-${{ github.sha }}
+          path: dist/Magpie-Setup-windows-amd64.exe
           if-no-files-found: error

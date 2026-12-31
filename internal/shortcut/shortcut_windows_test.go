@@ -81,20 +81,38 @@ func TestInstalledAppsEntry(t *testing.T) {
 	}
 }
 
-// testKeys points the entries, under both names, and App Paths at keys of
+func TestSetupOwnsOnlyItsOwnInstalledAppsEntry(t *testing.T) {
+	read := testKeys(t)
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "installed", "magpie.exe")
+	other := filepath.Join(dir, "portable", "magpie.exe")
+	registerAppPath(exe)
+	setValues(t, setupUninstallKey, map[string]string{"DisplayIcon": `"` + exe + `",0`})
+	registerAppPath(exe)
+	if read("UninstallString") != "" || !keyExists(setupUninstallKey) {
+		t.Fatal("the setup copy should only have the setup's uninstall entry")
+	}
+	registerAppPath(other)
+	if read("UninstallString") != UninstallCommand(other) {
+		t.Fatal("a different executable should still register its own uninstall entry")
+	}
+}
+
+// testKeys points the uninstall entries and App Paths at keys of
 // the test's own, and gives a reader of a value of the entry.
 func testKeys(t *testing.T) (read func(name string) string) {
 	t.Helper()
 	root := `Software\magpie-test\` + t.Name()
-	was, wasLegacy, wasApp := uninstallKey, legacyUninstallKey, appPath
+	was, wasLegacy, wasSetup, wasApp := uninstallKey, legacyUninstallKey, setupUninstallKey, appPath
 	uninstallKey = root + `\Uninstall\` + ProductCode
 	legacyUninstallKey = root + `\Uninstall\` + LegacyProductCode
+	setupUninstallKey = root + `\Uninstall\setup`
 	appPath = root + `\App Paths\magpie.exe`
 	t.Cleanup(func() {
-		for _, k := range []string{uninstallKey, legacyUninstallKey, appPath, root + `\Uninstall`, root + `\App Paths`, root} {
+		for _, k := range []string{uninstallKey, legacyUninstallKey, setupUninstallKey, appPath, root + `\Uninstall`, root + `\App Paths`, root} {
 			registry.DeleteKey(registry.CURRENT_USER, k)
 		}
-		uninstallKey, legacyUninstallKey, appPath = was, wasLegacy, wasApp
+		uninstallKey, legacyUninstallKey, setupUninstallKey, appPath = was, wasLegacy, wasSetup, wasApp
 	})
 	return func(name string) string { return value(uninstallKey, name) }
 }
