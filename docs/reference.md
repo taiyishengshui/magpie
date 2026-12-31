@@ -5045,6 +5045,15 @@ make release-windows  # dist/: the Windows app, amd64 and arm64 (cross-compiles)
 make release-linux    # dist/: the Linux app for this machine's arch
 ```
 
+To build a fork on GitHub, enable Actions and push to `main` to start **Build
+from source** automatically. You can also run it manually from the Actions
+tab and select another branch. Download the Windows x64, Linux x64, or Apple
+silicon macOS desktop app from that run's **Artifacts**.
+After extracting the Linux artifact, run `chmod +x magpie` before launching.
+These are unsigned source builds, not installers or GitHub Releases. They
+need no release token or version tag and do not replace the upstream
+**Release** workflow.
+
 The release targets and `make app` pack the UI's files into one zip first
 (`make assets-pack`, `build/assetpack`; embedded by `-tags packedassets`),
 which takes about 6 MB off each binary. Each file's SHA-256 goes in as its

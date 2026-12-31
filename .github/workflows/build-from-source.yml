@@ -1,0 +1,66 @@
+name: Build from source
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, platform: windows-amd64, file: magpie.exe }
+          - { runner: ubuntu-22.04, platform: linux-amd64, file: magpie }
+          - { runner: macos-latest, platform: macos-arm64, file: magpie.app.zip }
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - name: Build and check the desktop app
+        shell: bash
+        run: |
+          mkdir -p dist
+          case "$RUNNER_OS" in
+            Windows)
+              CGO_ENABLED=0 go build -tags production,grpcnotrace -trimpath -ldflags='-s -w' -o dist/magpie.exe .
+              ./dist/magpie.exe --version
+              ;;
+            Linux)
+              CGO_ENABLED=1 make build VERSION=dev
+              ./magpie --version
+              cp magpie dist/magpie
+              ;;
+            macOS)
+              # Keep the bundle version numeric, but the binary a source build
+              # so it doesn't install official updates over the fork.
+              CGO_ENABLED=1 make app VERSION=0.0.0 'LDFLAGS=-s -w $(HEAPDEPTH) -X main.version=dev'
+              ./magpie.app/Contents/MacOS/magpie --version
+              ditto -c -k --keepParent magpie.app dist/magpie.app.zip
+              ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: magpie-${{ matrix.platform }}-${{ github.sha }}
+          path: dist/${{ matrix.file }}
+          if-no-files-found: error
