@@ -1148,6 +1148,21 @@ it lands.**
   channel closed at zero.
 - Seen 1× (2026-12-11).
 
+**A test made heavy to reach a limit is timed under -race, against the
+race step's 8 minutes, before it lands.**
+- 2ce773d823 (12-31) gave each of TestDeepVendorReply's 120 cases a
+  million levels of JSON. Its record ran them on macOS without -race.
+  CI's race step runs internal/gateway in chunks with
+  `-test.timeout=8m`, and the test had run 7m44s when its chunk timed
+  out (run 52946968037, #12055). On mica under -race, a quarter of the
+  depth still took 720 s for it and TestDeepRequestBody together.
+- 9ba8a53f91 skipped both under -race: 262,144 levels with an 8 MB
+  stack still timed out on a busy Ubuntu machine, and a stack that runs
+  out isn't a race. Size such a test to what proves the limit, or skip
+  it under -race when its guarantee isn't about races, and time it with
+  `go test -race -run` before pushing.
+- Seen 1× (2026-12-31).
+
 **A goroutine that outlives its request takes the swappable values it
 reads when it starts.**
 - #8873 (12-03): ubuntu's -race job went red twice in a row on
