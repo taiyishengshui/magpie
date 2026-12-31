@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,12 +17,12 @@ import (
 // or never when the request goes first.
 type slowStart struct {
 	wait time.Duration
-	n    int
+	n    atomic.Int32
 }
 
 func (s *slowStart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	io.ReadAll(r.Body)
-	s.n++
+	s.n.Add(1)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(200)
 	io.WriteString(w, `data: {"id":"s","choices":[{"index":0,"delta":{"role":"assistant"}}]}`+"\n\n")
@@ -63,11 +64,11 @@ func TestGroupFirstTokenFailsOver(t *testing.T) {
 	if took := time.Since(began); took > 5*time.Second {
 		t.Fatalf("took %s", took)
 	}
-	if code != 200 || !strings.Contains(body, "from b") || strings.Contains(body, "slow answer") || a.n != 1 || b.n != 1 {
-		t.Fatalf("%d %s (a %d, b %d)", code, body, a.n, b.n)
+	if code != 200 || !strings.Contains(body, "from b") || strings.Contains(body, "slow answer") || a.n.Load() != 2 || b.n != 1 {
+		t.Fatalf("%d %s (a %d, b %d)", code, body, a.n.Load(), b.n)
 	}
 	r := s.trace.routes[len(s.trace.routes)-1]
-	if len(r.Tries) != 2 || r.Tries[0].Fail != failSlow || r.Tries[0].Rest != nil || r.Tries[1].Status != 200 {
+	if len(r.Tries) != 3 || r.Tries[0].Fail != failSlow || r.Tries[0].Rest != nil || r.Tries[1].Fail != failSlow || r.Tries[1].Rest != nil || r.Tries[2].Status != 200 {
 		t.Fatalf("tries: %+v", r.Tries)
 	}
 	recs := usage.Load(time.Time{})
@@ -132,11 +133,11 @@ func TestNestedGroupFirstToken(t *testing.T) {
 			if took := time.Since(began); took > 5*time.Second {
 				t.Fatalf("took %s", took)
 			}
-			if code != 200 || !strings.Contains(body, "from b") || a.n != 1 || b.n != 1 {
-				t.Fatalf("%d %s (a %d, b %d)", code, body, a.n, b.n)
+			if code != 200 || !strings.Contains(body, "from b") || a.n.Load() != 2 || b.n != 1 {
+				t.Fatalf("%d %s (a %d, b %d)", code, body, a.n.Load(), b.n)
 			}
 			r := s.trace.routes[len(s.trace.routes)-1]
-			if len(r.Tries) != 2 || r.Tries[0].Fail != failSlow || !strings.HasSuffix(r.Tries[0].Error, "no first token in 1s") {
+			if len(r.Tries) != 3 || r.Tries[0].Fail != failSlow || !strings.HasSuffix(r.Tries[1].Error, "no first token in 1s") {
 				t.Fatalf("tries: %+v", r.Tries)
 			}
 		})
@@ -214,10 +215,10 @@ func TestNestedRuleKeepsFirstToken(t *testing.T) {
 				}
 				return
 			}
-			if code != 200 || !strings.Contains(body, "from b") || a.n != 1 || b.n != 1 {
-				t.Fatalf("%d %s (a %d, b %d) %+v", code, body, a.n, b.n, r.Tries)
+			if code != 200 || !strings.Contains(body, "from b") || a.n.Load() != 2 || b.n != 1 {
+				t.Fatalf("%d %s (a %d, b %d) %+v", code, body, a.n.Load(), b.n, r.Tries)
 			}
-			if len(r.Tries) != 2 || r.Tries[0].Fail != failSlow || !strings.HasSuffix(r.Tries[0].Error, "no first token in 1s") {
+			if len(r.Tries) != 3 || r.Tries[0].Fail != failSlow || !strings.HasSuffix(r.Tries[1].Error, "no first token in 1s") {
 				t.Fatalf("tries: %+v", r.Tries)
 			}
 		})

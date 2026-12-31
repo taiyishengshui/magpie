@@ -5451,7 +5451,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	emptied := map[string]map[string]bool{} // a provider's model's accounts whose reply said nothing, this request (emptyAccounts)
 	regionAsked := map[string]int{}         // a provider's model refused for where the request came from, times this request (#5182)
 	unreachedAsked := map[string]int{}      // a way to a subscription's host that gave no reply, times this request (unreached.go)
-	lastCutDone, freshNext := false, false  // the last one left let go at FirstToken, once a request, and asked again on a new connection
+	lastCutDone, freshNext := false, false
+	slowRetried := map[string]bool{} // one fresh start per account and model across the group's rounds
 	// the subscription/model pairs an account refused as a model it doesn't
 	// serve, for the accounts whose own list lacks it to be asked next
 	// (unlistedNext); none for a request pinned to an account, a
@@ -6828,7 +6829,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				ctx = withFallback(ctx)
 			}
 			if freshNext {
-				// asked again after a slow start (lastCut): not on the
+				// asked again after a slow start: not on the
 				// connection it stalled on
 				ctx, freshNext = netproxy.Fresh(ctx), false
 			}
@@ -7317,7 +7318,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		}
 		if hw.slow {
 			// no first content in the group's FirstToken, and nothing of
-			// it sent: the next member is asked, and this one doesn't
+			// it sent: after one fresh start the next member is asked. This one doesn't
 			// rest the first time, a long prompt being slow to start
 			// anywhere; slow again and again, its model rests on this
 			// account (restSlow)
@@ -7332,7 +7333,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 					cands, briefLeft, leftOut = withLast(cands, m), more, true
 				}
 			}
-			if lastCut && !leftOut {
+			if isGroup && !last && !hw.budgeted && !slowRetried[c.restID()] &&
+				groupBudget-time.Since(walkBegan) > hw.firstWait && r.Context().Err() == nil {
+				// A stalled connection needn't cost the group its first choice.
+				// Time the retry too, and count only a second stall for restSlow.
+				slowRetried[c.restID()], freshNext = true, true
+			} else if lastCut && !leftOut && !hw.budgeted {
 				// the last one left: asked again, once, on a connection
 				// dialled for it (netproxy.Fresh), and waited for. It
 				// doesn't rest: it is the only one there is, and one slow

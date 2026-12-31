@@ -84,6 +84,12 @@ func TestSlowStartsRestTheModelOnItsAccount(t *testing.T) {
 			t.Fatalf("%s: %d %s", model, code, body)
 		}
 		r := s.trace.routes[len(s.trace.routes)-1]
+		if r.Tries[0].Fail == failSlow {
+			if len(r.Tries) < 2 || r.Tries[0].Rest != nil || r.Tries[1].Fail != failSlow {
+				t.Fatalf("expected a single fresh retry before counting the slow start: %+v", r.Tries)
+			}
+			return r.Tries[1]
+		}
 		return r.Tries[0]
 	}
 

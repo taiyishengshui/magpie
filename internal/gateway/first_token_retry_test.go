@@ -273,9 +273,26 @@ func TestLastOneSlowWithoutFirstTokenWaits(t *testing.T) {
 	}
 }
 
-// In a group with a FirstToken, a member slow to begin goes on to the
-// next as before; the last member, slow too, is asked again once, on a
-// new connection.
+func TestGroupSlowMemberRecoversBeforeFallback(t *testing.T) {
+	fresh(t)
+	a := newStallVendor(t, true, stallFirst)
+	b := newStallVendor(t, true, func(int) time.Duration { return 0 })
+	stalledOn(t, "a", 0, a)
+	stalledOn(t, "b", 0, b)
+	if err := provider.SaveGroup(provider.Group{Name: "G", Members: []string{"a/m", "b/m"}, Routing: provider.Ordered, FirstToken: 1}); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	a.warm(t, s, "a/m")
+	code, body := postAs(t, s, "", `{"model":"group/g",`+streamHi)
+	ac, _ := a.asked()
+	bc, _ := b.asked()
+	if code != 200 || !strings.Contains(body, "answer 1") || strings.Contains(body, "try0") || len(ac) != 2 || ac[0] == ac[1] || len(bc) != 0 {
+		t.Fatalf("%d %s (a asked on %v, b on %v)", code, body, ac, bc)
+	}
+}
+
+// Each member gets one fresh connection, including the last one.
 func TestGroupsLastMemberSlowIsAskedAgain(t *testing.T) {
 	fresh(t)
 	a := newStallVendor(t, true, func(int) time.Duration { return 20 * time.Second })
@@ -291,11 +308,11 @@ func TestGroupsLastMemberSlowIsAskedAgain(t *testing.T) {
 	code, body := postAs(t, s, "", `{"model":"group/g",`+streamHi)
 	ac, _ := a.asked()
 	bc, _ := b.asked()
-	if code != 200 || !strings.Contains(body, "answer 1") || len(ac) != 1 || len(bc) != 2 || bc[0] == bc[1] {
+	if code != 200 || !strings.Contains(body, "answer 1") || len(ac) != 2 || ac[0] == ac[1] || len(bc) != 2 || bc[0] == bc[1] {
 		t.Fatalf("%d %s (a asked on %v, b on %v)", code, body, ac, bc)
 	}
 	r := lastRoute(s)
-	if len(r.Tries) != 3 || r.Tries[0].Fail != failSlow || r.Tries[1].Fail != failSlow || r.Tries[1].Rest != nil || r.Tries[2].Status != 200 {
+	if len(r.Tries) != 4 || r.Tries[0].Fail != failSlow || r.Tries[1].Fail != failSlow || r.Tries[2].Fail != failSlow || r.Tries[2].Rest != nil || r.Tries[3].Status != 200 {
 		t.Fatalf("tries %+v", r.Tries)
 	}
 }
